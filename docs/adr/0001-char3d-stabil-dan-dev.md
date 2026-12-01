@@ -68,6 +68,20 @@
   Bukti ini berasal dari worktree dan fixture terisolasi; review ATLAS, QA SENTINEL
   dan keputusan hosting masih terpisah.
 
+### Aktivasi saat diadopsi di dev
+
+1. Pada pendaftaran `char3d-dev` di setiap klien yang akan memakai isolasi,
+   hapus variabel `CHAR3D_PORT` (termasuk nilai `9877`). Periksa juga lingkungan
+   yang diwarisi proses klien. Variabel ini harus absen saat MCP dimulai.
+2. Periksa file yang dibaca `run_mcp.sh` melalui `CHAR3D_ENV_FILE` atau lokasi
+   default `~/.config/char3d/env`. Pastikan file untuk dev tidak menyetel kembali
+   `CHAR3D_PORT`. Jika file lama dipakai juga oleh produksi, pilih file terpisah
+   untuk dev. Pertahankan port eksplisit `9876` dan workspace produksi Seno.
+3. Mulai dua proses MCP dev baru. Bandingkan `engine_status` keduanya. Keduanya
+   harus menunjukkan `engine_root` checkout dev yang diadopsi serta memiliki
+   nilai `port`, `pid`, `instance_id` dan `workspace` yang berbeda. Proyek lama
+   tetap berada di workspace asal dan dapat dibuka dengan path absolut.
+
 ## Cara membatalkan
 Cadangan konfigurasi: `~/.claude.json.bak-char3d-20261201`,
 `~/.codex/config.toml.bak-char3d-20261201`. Untuk agy: `agy mcp remove`, lalu tambahkan
