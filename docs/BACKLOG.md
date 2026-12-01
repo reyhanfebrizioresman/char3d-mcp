@@ -8,6 +8,7 @@ Daftar temuan yang belum dikerjakan. Belum ada yang dijadwalkan; NEXUS menetapka
 - [ ] Autentikasi socket per sesi sebelum menerima perintah, termasuk mutasi dan shutdown. Pemeriksaan identitas listener oleh MCP belum mengautentikasi pemanggil.
 - [ ] Untuk hosting, batasi seluruh pohon proses per sesi beserta anggaran CPU, RAM, waktu dan disk, termasuk worker render turunannya.
 - [ ] Tambahkan kontrol penerimaan hosting dengan batas dua engine aktif dan perilaku antre/tolak yang dapat diuji. Ketiga butir ini merupakan pekerjaan lanjutan.
+- [ ] Untuk hosting, tambahkan retensi berbasis umur bagi folder sesi pensiun yang masih menyimpan `renders/` atau `imports/`. Usulan awal 7 hari dan dapat diatur lewat variabel lingkungan. Verifikasi kepemilikan folder dan gunakan lock sesi hidup (misalnya `flock`) sebelum menyapu agar sesi aktif selalu terlindungi.
 
 ## Bug dari produksi Mas Seno (MUSE, 2026-12-01, versi `4bd5a23`)
 Bukti: `~/projects/jangan-keluar-malam/characters/seno/base/CATATAN-tahap1.md` (bagian "Kendala alat char3d"), file mentah `characters/seno/base/tahap1/seno-base-v1-raw.blend`, render `characters/seno/base/renders/tahap1-v1/`.
