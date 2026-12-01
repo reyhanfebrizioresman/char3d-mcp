@@ -608,8 +608,9 @@ Gunakan char3d langsung dari browser, tanpa build frontend atau Node saat runtim
 ./run_webui.sh --port 8781
 ```
 
-`CHAR3D_WEBUI_PORT` mengubah port UI; `CHAR3D_PORT` dan `CHAR3D_WORKSPACE`
-memilih engine/workspace yang sama dengan MCP. Launcher membaca env opsional
+`CHAR3D_WEBUI_PORT` mengubah port UI. Tanpa `CHAR3D_PORT`, studio mendapat
+workspace sesi sendiri. Untuk berbagi adegan dengan MCP atau membuka galeri
+yang sama setelah restart, tetapkan port dan workspace yang sama pada keduanya. Launcher membaca env opsional
 `~/.config/char3d/env` (atau `CHAR3D_ENV_FILE`) dan memakai `.venv`.
 Starlette dan uvicorn sudah tersedia melalui dependensi MCP.
 
@@ -681,6 +682,12 @@ tes standar merender kantor dan contoh gambar layar agar lebih cepat.
 GitHub Actions (`.github/workflows/ci.yml`) menjalankan pemeriksaan tanpa Blender di setiap
 push/PR: lint `ruff --select F`, compile semua modul, larangan `import bpy` di `mcp_server/`,
 impor server MCP, dan `tests/test_phonemes.py`. Tes E2E Blender tetap dijalankan lokal.
+
+Tes isolasi memakai Blender lokal, MCP stdio, port dinamis dan direktori sementara.
+Jalankan `.venv/bin/python tests/test_session_isolation.py` di Linux dengan
+`/proc` dan pidfd. Tes mencakup dua launcher bersamaan, SIGKILL saat startup dan
+setelah siap, restart lewat modul Python, EOF normal, serta pemilik dan peminjam
+port eksplisit. Untuk mengulang dengan Blender lain, tetapkan `CHAR3D_BLENDER`.
 
 ## Menyambungkan ke AI
 Ganti `/PATH/KE/char3d` dengan lokasi folder ini.
@@ -943,11 +950,19 @@ Uji alur AI tanpa key dan tanpa internet (memakai server fal.ai tiruan lokal):
 | Variabel | Default | Arti |
 |---|---|---|
 | `CHAR3D_BLENDER` | `~/.local/opt/blender/blender` | Lokasi Blender |
-| `CHAR3D_PORT` | `9876` | Port lokal engine (dipakai bersama Claude dan Codex) |
-| `CHAR3D_WORKSPACE` | `./output` | Folder hasil (renders, exports, projects, imports) |
+| `CHAR3D_PORT` | otomatis | Tanpa nilai konfigurasi, Blender mengikat port lokal yang dipilih OS untuk sesi MCP. Port eksplisit mengaktifkan mode bersama. |
+| `CHAR3D_WORKSPACE` | `./output` | Folder induk `sessions/session-*/` untuk sesi privat, atau workspace persis ini jika port eksplisit. |
 | `CHAR3D_ALLOW_PYTHON` | (mati) | `1` = AI boleh menjalankan Python bebas di Blender |
 | `FAL_KEY` | (kosong) | API key fal.ai untuk alat `ai_*` (simpan di `~/.config/char3d/env`) |
 | `CHAR3D_ENV_FILE` | `~/.config/char3d/env` | File rahasia yang dibaca `run_mcp.sh` |
+
+`engine_status` mengembalikan hasil `ping` dari Blender. `port` adalah port
+listener, `pid` PID Blender, `engine_dir` direktori modul `engine/`, `engine_root`
+checkout pada ADR-0001, dan `workspace` lokasi berkas sesi. `instance_id` berubah
+tiap kali Blender dimulai. Simpan proyek untuk mempertahankan adegan. Berkas
+workspace privat tetap tersedia setelah MCP keluar. MCP baru memulai adegan kosong
+dalam direktori baru. Peminjam port eksplisit dapat keluar tanpa mematikan Blender
+pemilik. Untuk engine versi lama, metadata yang belum dilaporkan bernilai `null`.
 
 ## Catatan
 - Komputer tanpa GPU: render Workbench ±1 detik, Eevee ±10 detik per gambar

@@ -65,10 +65,8 @@ async def run(cmd: str, **params):
 # --- engine & scene ---------------------------------------------------------
 @mcp.tool()
 async def engine_status() -> dict:
-    """Start the Blender engine if needed and report its version and workspace."""
-    info = await run("ping")
-    info["workspace"] = engine.workspace
-    return info
+    """Report the responding Blender's version, port, PID, engine directory and workspace."""
+    return await run("ping")
 
 
 @mcp.tool()
@@ -2214,7 +2212,12 @@ def guide() -> str:
 
 
 def main():
-    mcp.run()
+    try:
+        if engine.isolated:
+            engine.ensure()
+        mcp.run()
+    finally:
+        engine.stop()
 
 
 if __name__ == "__main__":

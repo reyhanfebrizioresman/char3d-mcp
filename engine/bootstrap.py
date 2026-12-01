@@ -22,8 +22,9 @@ def main():
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=9876)
     p.add_argument("--workspace", default=os.path.join(ROOT, "output"))
+    p.add_argument("--ready-file", help="Private launch acknowledgement for the spawning client")
     args = p.parse_args(argv)
-    server.serve(args.host, args.port, os.path.abspath(args.workspace))
+    server.serve(args.host, args.port, os.path.abspath(args.workspace), args.ready_file)
 
 
 main()

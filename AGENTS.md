@@ -10,7 +10,10 @@ tools — do not try to launch Blender yourself.
 - Object names are case-sensitive and unique; always take them from `scene_info`.
 - A freshly started engine already holds an empty scene, the same as `new_scene()`
   (no factory cube, camera or light).
-- Relative paths resolve inside the workspace (`output/` by default):
+- Relative paths resolve inside the workspace reported by `engine_status`.
+  Without `CHAR3D_PORT`, each MCP has a private Blender and workspace under
+  `output/sessions/` (`CHAR3D_WORKSPACE` overrides the parent). An explicit
+  port selects shared mode and uses `CHAR3D_WORKSPACE` directly (default `output/`).
   `import_model` → `imports/`, `export_asset` → `exports/`,
   `save_project`/`open_project` → `projects/`, renders → `renders/`.
 

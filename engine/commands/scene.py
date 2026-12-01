@@ -2,11 +2,13 @@
 import math
 import json
 import os
+import uuid
 
 import bpy
 from mathutils import Vector
 
 from . import command
+from .. import context
 from .util import is_helper, obj_or_raise, scene_bounds, vec
 
 PRIMITIVES = {
@@ -21,9 +23,19 @@ PRIMITIVES = {
 }
 
 
+_INSTANCE_ID = uuid.uuid4().hex
+
+
 @command("ping")
 def ping():
+    engine_dir = os.path.dirname(os.path.realpath(context.__file__))
     return {
+        "port": context.LISTEN_PORT,
+        "engine_dir": engine_dir,
+        "engine_root": os.path.dirname(engine_dir),
+        "workspace": os.path.realpath(context.WORKSPACE),
+        "pid": os.getpid(),
+        "instance_id": _INSTANCE_ID,
         "blender": bpy.app.version_string,
         "file": bpy.context.scene.get("char3d_editor_source", bpy.data.filepath) or None,
         "allow_python": os.environ.get("CHAR3D_ALLOW_PYTHON") == "1",
