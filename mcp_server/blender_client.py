@@ -10,6 +10,8 @@ import sys
 import tempfile
 import threading
 import time
+from engine.workspace import WorkspacePaths
+from .session_scratch import SessionScratch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STARTUP_TIMEOUT = 120
@@ -34,18 +36,15 @@ class BlenderClient:
         self.isolated = "CHAR3D_PORT" not in os.environ
         self.port = int(os.environ.get("CHAR3D_PORT", "0"))
         base = Path(os.environ.get("CHAR3D_WORKSPACE", os.path.join(ROOT, "output"))).expanduser().resolve()
-        if self.isolated:
-            sessions = base / "sessions"
-            sessions.mkdir(parents=True, exist_ok=True)
-            self.workspace = tempfile.mkdtemp(prefix="session-", dir=sessions)
-        else:
-            self.workspace = str(base)
+        self.scratch = SessionScratch(base) if self.isolated else None
+        self.workspace = str(self.scratch.root if self.scratch else base)
+        self.paths = WorkspacePaths(self.workspace)
         self.log_path = os.path.join(self.workspace, "logs", "blender.log")
         self.proc: subprocess.Popen[bytes] | None = None
         self._instance_id: str | None = None
         self._lock = threading.RLock()
         self._id = 0
-        atexit.register(self.stop)
+        atexit.register(self.close)
 
     def _request(self, stream, cmd, params):
         self._id += 1
@@ -104,6 +103,8 @@ class BlenderClient:
                 cmd = [sys.executable, os.path.join(ROOT, "mcp_server", "engine_guard.py"), startup, *cmd]
                 stdin = subprocess.PIPE
             with open(self.log_path, "ab") as log:
+                if self.scratch:
+                    self.scratch.log_identity = os.fstat(log.fileno())
                 self.proc = subprocess.Popen(cmd, stdin=stdin, stdout=log, stderr=subprocess.STDOUT,
                                              cwd=ROOT, start_new_session=self.isolated and os.name == "posix")
             try:
@@ -126,6 +127,12 @@ class BlenderClient:
             except BaseException:
                 self._reap()
                 raise
+
+    def close(self):
+        self.stop()
+        if self.scratch:
+            self.scratch.retire()
+        atexit.unregister(self.close)
 
     def _reap(self):
         """Close the guard pipe or kill our direct child, then collect its exit."""

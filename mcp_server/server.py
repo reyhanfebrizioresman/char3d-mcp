@@ -1372,8 +1372,7 @@ async def auto_blink(character: str, frame_start: int | None = None, frame_end: 
 
 # --- audio & audio-driven lip sync ---------------------------------------------------
 def _workspace_path(path: str, sub: str = "imports") -> str:
-    p = os.path.expanduser(path)
-    return p if os.path.isabs(p) else os.path.join(engine.workspace, sub, p)
+    return str(engine.paths.resolve(path, sub))
 
 
 @mcp.tool()
@@ -2213,11 +2212,9 @@ def guide() -> str:
 
 def main():
     try:
-        if engine.isolated:
-            engine.ensure()
         mcp.run()
     finally:
-        engine.stop()
+        engine.close()
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ import errno
 import json
 import os
 from pathlib import Path
+import re
 import select
 import signal
 import socket
@@ -16,11 +17,14 @@ import subprocess
 import sys
 import tempfile
 import time
+import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from mcp_server.blender_client import BlenderClient, EngineError, _find_blender  # noqa: E402
+from mcp_server.session_scratch import SessionScratch  # noqa: E402
+from webui.security import Workspace  # noqa: E402
 
 
 class MCP:
@@ -66,16 +70,18 @@ class MCP:
 
 
 @asynccontextmanager
-async def session(base, *, launcher=True, port=None, blender=None):
+async def session(base, *, launcher=True, port=None, blender=None, settings=None):
     env = {k: v for k, v in os.environ.items() if not k.startswith("CHAR3D_")}
     env.update(CHAR3D_WORKSPACE=str(base), CHAR3D_ENV_FILE=os.devnull,
                CHAR3D_BLENDER=blender or _find_blender())
+    env.update(settings or {})
     if port is not None:
         env["CHAR3D_PORT"] = str(port)
     cmd = [str(ROOT / "run_mcp.sh")] if launcher else [sys.executable, "-m", "mcp_server.server"]
     with tempfile.TemporaryFile() as log:
         p = await asyncio.create_subprocess_exec(*cmd, cwd=ROOT, env=env, stdin=subprocess.PIPE,
-                                                 stdout=subprocess.PIPE, stderr=log, start_new_session=True)
+                                                 stdout=subprocess.PIPE, stderr=log, start_new_session=True,
+                                                 limit=4 * 1024 * 1024)
         try:
             yield MCP(p)
         except BaseException:
@@ -155,6 +161,11 @@ def check_status(stack, mcp, info, base, *, guarded=True):
 async def isolated(base, stack):
     async with session(base) as first, session(base) as second:
         await asyncio.gather(first.initialize(), second.initialize())
+        for peer in (first, second):
+            catalog = await peer.rpc("tools/list", {})
+            assert any(tool["name"] == "engine_status" for tool in catalog["tools"])
+            assert not list(children(peer.proc.pid)), "initialize/list launched a child"
+        print("  Both MCPs initialized and listed tools without launching Blender", flush=True)
         one, two = await asyncio.gather(first.tool("engine_status"), second.tool("engine_status"))
         first_fd = check_status(stack, first, one, base)
         second_fd = check_status(stack, second, two, base)
@@ -234,6 +245,8 @@ async def starting(base, stack):
                     f"[{binary!r}, '-b', '--python-expr', {prelude!r}, *sys.argv[1:]])\n")
     shim.chmod(0o700)
     async with session(base, blender=str(shim)) as stalled:
+        await stalled.initialize()
+        request = asyncio.create_task(stalled.tool("engine_status"))
         deadline = time.monotonic() + 30
         while not marker.is_file() or not marker.stat().st_size:
             assert time.monotonic() < deadline
@@ -241,6 +254,7 @@ async def starting(base, stack):
         pid = int(marker.read_text())
         fd = track_blender(stack, stalled.proc.pid, pid, guarded=True, binary=binary)
         await stalled.close(kill=True)
+        await asyncio.gather(request, return_exceptions=True)
         wait_dead(fd)
         print(f"  SIGKILL before bootstrap reaped Blender {pid}", flush=True)
 
@@ -250,7 +264,7 @@ async def starting(base, stack):
     with patch.dict(os.environ, CHAR3D_WORKSPACE=str(base), CHAR3D_BLENDER=str(shim)):
         os.environ.pop("CHAR3D_PORT", None)
         client = BlenderClient()
-        stack.callback(client.stop)
+        stack.callback(client.close)
         with patch("mcp_server.blender_client.STARTUP_TIMEOUT", 8):
             startup = asyncio.create_task(asyncio.to_thread(client.ensure))
             while not startup.done() and not (marker.exists() and marker.stat().st_size):
@@ -265,22 +279,136 @@ async def starting(base, stack):
                 raise AssertionError("stalled startup succeeded")
             wait_dead(fd)
         os.environ["CHAR3D_BLENDER"] = binary
-        assert client.call("ping")["workspace"] == client.workspace
-        client.stop()
+        recovered = await asyncio.to_thread(client.call, "ping")
+        assert recovered["workspace"] == client.workspace
+        await asyncio.to_thread(client.stop)
         assert not list(base.glob("sessions/*/logs/.startup-*"))
         print("  Startup timeout reaped Blender and the same client recovered", flush=True)
 
 
-async def main():
-    if not sys.platform.startswith("linux") or not hasattr(os, "pidfd_open"):
-        sys.exit("This lifecycle check requires Linux pidfds and /proc to verify process ownership")
-    with tempfile.TemporaryDirectory(prefix="char3d-isolation-") as directory, ExitStack() as stack:
-        base = Path(directory)
-        await isolated(base, stack)
-        await explicit(base / "fixed", stack)
-        await starting(base, stack)
-    print("PASS: private sessions, crash, restart, normal EOF, fixed-port ownership and startup crash")
+class BlenderSessions(unittest.IsolatedAsyncioTestCase):
+    @classmethod
+    def setUpClass(cls):
+        if (sys.platform != "linux" or not hasattr(os, "pidfd_open") or not hasattr(signal, "pidfd_send_signal")
+                or not Path("/proc/thread-self/children").is_file()):
+            raise unittest.SkipTest("requires Linux pidfds and procfs to verify exact process ownership")
+        try:
+            os.close(os.pidfd_open(os.getpid()))
+        except OSError as exc:
+            raise unittest.SkipTest(f"pidfds unavailable: {exc}") from exc
+        try:
+            binary = _find_blender()
+        except EngineError as exc:
+            raise unittest.SkipTest(str(exc)) from exc
+        try:
+            version = subprocess.check_output([binary, "--version"], text=True, timeout=15).splitlines()[0]
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise unittest.SkipTest(f"Blender is unavailable: {exc}") from exc
+        match = re.match(r"Blender (\d+)\.(\d+)", version)
+        if not match or tuple(map(int, match.groups())) < (5, 2):
+            raise unittest.SkipTest(f"requires Blender 5.2 LTS or newer, found {version}")
+
+    def setUp(self):
+        self.stack = ExitStack()
+        self.addCleanup(self.stack.close)
+        self.base = Path(self.stack.enter_context(tempfile.TemporaryDirectory(prefix="char3d-isolation-")))
+
+    async def test_private_sessions_crash_restart_and_normal_eof(self):
+        await isolated(self.base, self.stack)
+
+    async def test_explicit_owner_and_borrower(self):
+        await explicit(self.base, self.stack)
+
+    async def test_stalled_startup_kill_timeout_and_retry(self):
+        await starting(self.base, self.stack)
+
+    async def test_persistent_project_and_export(self):
+        projects = self.base / "tenant-library"
+        exports = self.base / "deliveries"
+        settings = {"CHAR3D_PROJECTS_DIR": str(projects), "CHAR3D_EXPORTS_DIR": str(exports),
+                    "CHAR3D_SCRATCH_LOG_DAYS": "7"}
+        async with session(self.base, settings=settings) as author:
+            await author.initialize()
+            info = await author.tool("engine_status")
+            self.assertEqual(info["projects_dir"], str(projects))
+            self.assertEqual(info["exports_dir"], str(exports))
+            self.assertFalse((await author.tool("scene_info"))["objects"])
+            await author.tool("add_primitive", name="Published")
+            saved = await author.tool("save_project", path="episode/cast.blend")
+            exported = await author.tool("export_asset", path="episode/cast.glb")
+            self.assertEqual(saved["path"], str(projects / "episode/cast.blend"))
+            self.assertEqual(exported["path"], str(exports / "episode/cast.glb"))
+            await author.close()
+            self.assertFalse(Path(info["workspace"]).exists())
+        async with session(self.base, settings=settings) as reader:
+            await reader.initialize()
+            self.assertFalse((await reader.tool("scene_info"))["objects"])
+            opened = await reader.tool("open_project", path="episode/cast.blend")
+            self.assertIn("Published", opened["objects"])
+            await reader.close()
+        self.assertGreater(Path(saved["path"]).stat().st_size, 0)
+        self.assertGreater(Path(exported["path"]).stat().st_size, 0)
+        print(f"  Reopened {saved['path']} in a fresh scene; export retained at {exported['path']}", flush=True)
+
+    async def test_discovery_only_removes_empty_session(self):
+        async with session(self.base) as idle:
+            await idle.initialize()
+            await idle.rpc("tools/list", {})
+            self.assertFalse(list(children(idle.proc.pid)))
+            await idle.close()
+        self.assertFalse(list((self.base / "sessions").iterdir()))
+
+
+class WorkspacePolicy(unittest.TestCase):
+    def test_retire_only_owned_logs_and_empty_directories(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, CHAR3D_SCRATCH_LOG_DAYS="7"):
+            base = Path(temporary)
+            owner = SessionScratch(base)
+            active = SessionScratch(base)
+            foreign = base / "sessions/session-foreign/logs"
+            foreign.mkdir(parents=True)
+            for root in (owner.root, active.root, foreign.parent):
+                (root / "logs").mkdir(exist_ok=True)
+                (root / "logs/blender.log").write_text("diagnostics")
+            owner.log_identity = (owner.root / "logs/blender.log").stat()
+            for name in ("projects/scene.blend", "exports/scene.glb", "renders/frame.png", "imports/photo.png"):
+                artifact = owner.root / name
+                artifact.parent.mkdir()
+                artifact.write_bytes(b"keep")
+            owner.retire()
+            archive = base / "sessions/.retired-blender-logs"
+            archived, = archive.iterdir()
+            self.assertEqual(archived.read_text(), "diagnostics")
+            old = time.time() - 8 * 86400
+            os.utime(archived, (old, old))
+            unexpected = archive / "user-saved.blend"
+            unexpected.write_bytes(b"keep")
+            os.utime(unexpected, (old, old))
+            # A separate retiring session can collect only the archived log.
+            SessionScratch(base).retire()
+            self.assertFalse(archived.exists())
+            self.assertTrue(unexpected.exists())
+            self.assertTrue((foreign / "blender.log").exists())
+            self.assertTrue((active.root / "logs/blender.log").exists())
+            self.assertEqual(sum(p.is_file() for p in owner.root.rglob("*")), 4)
+
+    def test_studio_routes_and_confines_configured_output_paths(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            library = base / "library"
+            library.mkdir()
+            scene = library / "scene.blend"
+            scene.touch()
+            with patch.dict(os.environ, CHAR3D_PROJECTS_DIR=str(library)):
+                ws = Workspace(base / "private")
+                self.assertEqual(ws.resolve("scene.blend", "projects"), scene)
+                self.assertEqual(ws.resolve("projects/scene.blend"), scene)
+                self.assertEqual(ws.url(scene), "/api/files/projects/scene.blend")
+                if os.name == "posix":
+                    (library / "outside").symlink_to(base)
+                    with self.assertRaises(ValueError):
+                        ws.resolve("projects/outside/file")
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    unittest.main(verbosity=2)

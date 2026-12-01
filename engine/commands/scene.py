@@ -34,6 +34,8 @@ def ping():
         "engine_dir": engine_dir,
         "engine_root": os.path.dirname(engine_dir),
         "workspace": os.path.realpath(context.WORKSPACE),
+        "projects_dir": str(context.PATHS.resolve("projects")),
+        "exports_dir": str(context.PATHS.resolve("exports")),
         "pid": os.getpid(),
         "instance_id": _INSTANCE_ID,
         "blender": bpy.app.version_string,

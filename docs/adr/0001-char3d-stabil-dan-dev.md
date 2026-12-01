@@ -57,7 +57,9 @@
 - Untuk MCP tanpa `CHAR3D_PORT`, Blender mengikat loopback pada port 0; OS memilih
   port saat bind. MCP menerima pemberitahuan setelah listen dan memeriksa identitas
   Blender pada koneksi yang akan membawa perintah. Workspace privat dibuat dalam
-  `CHAR3D_WORKSPACE/sessions/` (induk default: `output/`).
+  `CHAR3D_WORKSPACE/sessions/` (induk default `output/`). Inisialisasi MCP dan
+  daftar alat tersedia tanpa Blender. Perintah pertama yang memerlukan Blender
+  memulai engine.
 - Satu proses penjaga menunggu EOF pada pipe milik MCP dan mematikan serta menuai
   proses Blender anaknya, termasuk bila MCP mendapat SIGKILL sebelum bootstrap siap.
   Dengan port eksplisit, klien tetap bisa menumpang dan hanya pemilik mengakhiri
@@ -67,6 +69,10 @@
   Hasil lokal: `tests/test_session_isolation.py` pada Linux, Blender 5.2.4 LTS.
   Bukti ini berasal dari worktree dan fixture terisolasi; review ATLAS, QA SENTINEL
   dan keputusan hosting masih terpisah.
+- Untuk pustaka bersama milik satu proyek, atur `CHAR3D_PROJECTS_DIR` dan/atau
+  `CHAR3D_EXPORTS_DIR` pada sesi yang bersangkutan. Scene tetap dimulai kosong.
+  Impor dan render tetap privat. Kebijakan penyimpanan dan retensi log tersedia
+  di bagian pengaturan README.
 
 ### Aktivasi saat diadopsi di dev
 

@@ -5,6 +5,9 @@ Daftar temuan yang belum dikerjakan. Belum ada yang dijadwalkan; NEXUS menetapka
 ## Prasyarat hosting (char3d.achiera.com)
 - [ ] **Isolasi engine per sesi.** Implementasi cabang item 16 lulus tes lokal Linux: dua MCP mendapat port, PID Blender dan workspace berbeda; adegan terpisah; EOF dan SIGKILL melepas listener. Restart membuat sesi baru. Port eksplisit tetap dapat dibagi. Menunggu review ATLAS dan PASS SENTINEL untuk hosting.
 - [ ] **Identitas engine (ADR 0001).** Pada cabang item 16, tes lokal membandingkan `ping` listener dengan `engine_status`, executable/PID dan path bootstrap. Lokasi workspace peminjam yang berbeda tidak menimpa laporan engine. Menunggu verifikasi SENTINEL.
+- [ ] Autentikasi socket per sesi sebelum menerima perintah, termasuk mutasi dan shutdown. Pemeriksaan identitas listener oleh MCP belum mengautentikasi pemanggil.
+- [ ] Untuk hosting, batasi seluruh pohon proses per sesi beserta anggaran CPU, RAM, waktu dan disk, termasuk worker render turunannya.
+- [ ] Tambahkan kontrol penerimaan hosting dengan batas dua engine aktif dan perilaku antre/tolak yang dapat diuji. Ketiga butir ini merupakan pekerjaan lanjutan.
 
 ## Bug dari produksi Mas Seno (MUSE, 2026-12-01, versi `4bd5a23`)
 Bukti: `~/projects/jangan-keluar-malam/characters/seno/base/CATATAN-tahap1.md` (bagian "Kendala alat char3d"), file mentah `characters/seno/base/tahap1/seno-base-v1-raw.blend`, render `characters/seno/base/renders/tahap1-v1/`.

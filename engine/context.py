@@ -1,20 +1,19 @@
 """Shared engine state: workspace folder and path helpers."""
 import os
+from .workspace import WorkspacePaths
 
 WORKSPACE = None
 LISTEN_PORT = None
+PATHS = None
 
 
 def init(workspace):
-    global WORKSPACE
+    global WORKSPACE, PATHS
     WORKSPACE = workspace
+    PATHS = WorkspacePaths(workspace)
     for sub in ("renders", "exports", "projects", "imports"):
-        os.makedirs(os.path.join(workspace, sub), exist_ok=True)
+        os.makedirs(PATHS.resolve("", sub), exist_ok=True)
 
 
 def resolve(path, default_dir=""):
-    """Absolute paths pass through; relative ones land inside the workspace."""
-    path = os.path.expanduser(path)
-    if os.path.isabs(path):
-        return path
-    return os.path.join(WORKSPACE, default_dir, path)
+    return os.fspath(PATHS.resolve(path, default_dir))
