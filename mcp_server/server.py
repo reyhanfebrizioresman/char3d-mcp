@@ -65,10 +65,8 @@ async def run(cmd: str, **params):
 # --- engine & scene ---------------------------------------------------------
 @mcp.tool()
 async def engine_status() -> dict:
-    """Start the Blender engine if needed and report its version and workspace."""
-    info = await run("ping")
-    info["workspace"] = engine.workspace
-    return info
+    """Report the responding Blender's version, port, PID, engine directory and workspace."""
+    return await run("ping")
 
 
 @mcp.tool()
@@ -1374,8 +1372,7 @@ async def auto_blink(character: str, frame_start: int | None = None, frame_end: 
 
 # --- audio & audio-driven lip sync ---------------------------------------------------
 def _workspace_path(path: str, sub: str = "imports") -> str:
-    p = os.path.expanduser(path)
-    return p if os.path.isabs(p) else os.path.join(engine.workspace, sub, p)
+    return str(engine.paths.resolve(path, sub))
 
 
 @mcp.tool()
@@ -2214,7 +2211,10 @@ def guide() -> str:
 
 
 def main():
-    mcp.run()
+    try:
+        mcp.run()
+    finally:
+        engine.close()
 
 
 if __name__ == "__main__":

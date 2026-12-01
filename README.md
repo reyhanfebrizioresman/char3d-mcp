@@ -608,8 +608,10 @@ Gunakan char3d langsung dari browser, tanpa build frontend atau Node saat runtim
 ./run_webui.sh --port 8781
 ```
 
-`CHAR3D_WEBUI_PORT` mengubah port UI; `CHAR3D_PORT` dan `CHAR3D_WORKSPACE`
-memilih engine/workspace yang sama dengan MCP. Launcher membaca env opsional
+`CHAR3D_WEBUI_PORT` mengubah port UI. Tanpa `CHAR3D_PORT`, studio mendapat
+workspace sesi sendiri. Untuk berbagi adegan aktif dengan MCP, tetapkan port
+dan workspace yang sama pada keduanya. Untuk hanya berbagi berkas proyek atau
+ekspor, atur folder persisten pada tabel pengaturan. Launcher membaca env opsional
 `~/.config/char3d/env` (atau `CHAR3D_ENV_FILE`) dan memakai `.venv`.
 Starlette dan uvicorn sudah tersedia melalui dependensi MCP.
 
@@ -681,6 +683,14 @@ tes standar merender kantor dan contoh gambar layar agar lebih cepat.
 GitHub Actions (`.github/workflows/ci.yml`) menjalankan pemeriksaan tanpa Blender di setiap
 push/PR: lint `ruff --select F`, compile semua modul, larangan `import bpy` di `mcp_server/`,
 impor server MCP, dan `tests/test_phonemes.py`. Tes E2E Blender tetap dijalankan lokal.
+
+Tes isolasi memakai Blender lokal, MCP stdio, port dinamis dan direktori sementara.
+Jalankan `.venv/bin/python -m unittest discover -v -s tests -p 'test_session_isolation.py'`.
+CI menjalankan discovery yang sama. Kasus lifecycle melaporkan skip jika Linux
+dengan pidfd dan procfs atau Blender 5.2+ tidak tersedia. Tes memeriksa daftar
+alat tanpa Blender, dua launcher bersamaan, SIGKILL saat startup dan setelah
+siap, restart lewat modul Python, EOF normal, port eksplisit, buka ulang proyek
+persisten dan retensi scratch. Untuk memilih Blender, tetapkan `CHAR3D_BLENDER`.
 
 ## Menyambungkan ke AI
 Ganti `/PATH/KE/char3d` dengan lokasi folder ini.
@@ -943,11 +953,49 @@ Uji alur AI tanpa key dan tanpa internet (memakai server fal.ai tiruan lokal):
 | Variabel | Default | Arti |
 |---|---|---|
 | `CHAR3D_BLENDER` | `~/.local/opt/blender/blender` | Lokasi Blender |
-| `CHAR3D_PORT` | `9876` | Port lokal engine (dipakai bersama Claude dan Codex) |
-| `CHAR3D_WORKSPACE` | `./output` | Folder hasil (renders, exports, projects, imports) |
+| `CHAR3D_PORT` | otomatis | Tanpa nilai konfigurasi, Blender mengikat port lokal yang dipilih OS untuk sesi MCP. Port eksplisit mengaktifkan mode bersama. |
+| `CHAR3D_WORKSPACE` | `./output` | Folder induk `sessions/session-*/` untuk sesi privat, atau workspace persis ini jika port eksplisit. |
+| `CHAR3D_PROJECTS_DIR` | `<workspace>/projects` | Folder proyek persisten opsional untuk save/open dan manifest film. |
+| `CHAR3D_EXPORTS_DIR` | `<workspace>/exports` | Folder hasil persisten opsional untuk export_asset. |
+| `CHAR3D_SCRATCH_LOG_DAYS` | mati | Retensi opt-in untuk log Blender dari sesi privat yang ditutup normal. Rentang 1–365 hari. |
 | `CHAR3D_ALLOW_PYTHON` | (mati) | `1` = AI boleh menjalankan Python bebas di Blender |
 | `FAL_KEY` | (kosong) | API key fal.ai untuk alat `ai_*` (simpan di `~/.config/char3d/env`) |
 | `CHAR3D_ENV_FILE` | `~/.config/char3d/env` | File rahasia yang dibaca `run_mcp.sh` |
+
+`engine_status` mengembalikan hasil `ping` dari Blender. `port` adalah port
+listener, `pid` PID Blender, `engine_dir` direktori modul `engine/`, `engine_root`
+checkout pada ADR-0001, dan `workspace` lokasi berkas sesi. `instance_id` berubah
+tiap kali Blender dimulai. Simpan proyek untuk mempertahankan adegan. Berkas
+workspace privat tetap tersedia setelah MCP keluar. MCP baru memulai adegan kosong
+dalam direktori baru. Peminjam port eksplisit dapat keluar tanpa mematikan Blender
+pemilik. Untuk engine versi lama, metadata yang belum dilaporkan bisa tidak tersedia.
+
+Inisialisasi MCP dan daftar alat tidak menyalakan Blender. Alat pertama yang
+memakai scene menyalakannya. `projects_dir` dan `exports_dir` pada status
+menunjukkan folder aktual. Contoh untuk sesi milik tim yang sama:
+
+```sh
+CHAR3D_PROJECTS_DIR="$HOME/film-tim/proyek" CHAR3D_EXPORTS_DIR="$HOME/film-tim/kiriman" ./run_mcp.sh
+```
+
+`save_project("babak1/adegan.blend")` dan `open_project("babak1/adegan.blend")`
+memakai folder proyek. `export_asset("babak1/pemain.glb")` memakai folder ekspor.
+Path konfigurasi relatif dihitung dari root checkout dan `~` diperluas. Path
+absolut yang diberikan ke alat MCP tetap berlaku. Studio membatasi akses berkas
+pada workspace dan folder keluaran yang sengaja dikonfigurasi. Beri setiap
+tenant folder sendiri. Dua sesi yang memakai folder yang sama bisa membaca atau
+menimpa nama keluaran yang sama. `imports/` dan `renders/` tetap privat per sesi.
+Render dipertahankan sebagai hasil kerja; berkas eksternal yang dirujuk oleh
+proyek Blender juga perlu tetap tersedia.
+
+Saat MCP keluar normal, direktori sesi kosong miliknya dibersihkan. Secara
+default, sesi berisi log atau hasil kerja tetap tersimpan. Jika retensi log
+diaktifkan, log Blender milik sesi yang tutup dipindah ke
+`sessions/.retired-blender-logs/`. Setiap penutupan yang ikut kebijakan ini
+membersihkan hingga 32 log arsip yang melewati umur retensi. Pembersihan hanya
+berjalan pada log arsip yang dikenali dan direktori kosong sesi sendiri. Proyek,
+ekspor, render, impor, data lain dan sesi yang putus karena crash tetap tersedia
+untuk pemilik. Mode port eksplisit memakai lifecycle lama tanpa pembersihan ini.
 
 ## Catatan
 - Komputer tanpa GPU: render Workbench ±1 detik, Eevee ±10 detik per gambar

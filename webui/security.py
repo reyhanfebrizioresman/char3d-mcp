@@ -5,6 +5,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from starlette.responses import JSONResponse
+from engine.workspace import WorkspacePaths
 
 
 def redact(value):
@@ -25,14 +26,15 @@ def redact(value):
 
 class Workspace:
     def __init__(self, root):
-        self.root = Path(root).resolve()
+        self.paths = WorkspacePaths(root)
+        self.root = self.paths.root
 
     def resolve(self, path, base=""):
         raw = Path(path)
         if ".." in raw.parts or "\x00" in str(path):
             raise ValueError("Path tidak diizinkan")
-        target = (raw if raw.is_absolute() else self.root / base / raw).resolve()
-        if not target.is_relative_to(self.root):
+        target = self.paths.resolve(raw, base).resolve()
+        if not any(target.is_relative_to(root) for root in (self.root, *self.paths.outputs.values())):
             raise ValueError("File harus berada di workspace")
         return target
 
@@ -40,7 +42,7 @@ class Workspace:
         try:
             target = self.resolve(path)
             if target.is_file():
-                return "/api/files/" + quote(target.relative_to(self.root).as_posix(), safe="/")
+                return "/api/files/" + quote(self.paths.relative(target).as_posix(), safe="/")
         except (ValueError, OSError):
             pass
         return None

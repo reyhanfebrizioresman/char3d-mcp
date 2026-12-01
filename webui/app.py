@@ -92,7 +92,10 @@ def create_app(port=8765):
     async def gallery(request):
         entries = []
         for folder in ("renders", "exports", "projects", "imports/audio/tts"):
-            directory = workspace.root / folder
+            try:
+                directory = workspace.resolve(folder)
+            except ValueError:
+                continue
             if not directory.exists():
                 continue
             # Never follow symlink directories. Check file targets before stat/URL.
@@ -107,7 +110,7 @@ def create_app(port=8765):
                     if not safe.is_file():
                         continue
                     stat = safe.stat()
-                    relative = path.relative_to(workspace.root).as_posix()
+                    relative = (Path(folder) / path.relative_to(directory)).as_posix()
                     entries.append({"name": path.name, "path": relative, "folder": folder,
                                     "url": workspace.url(path), "size": stat.st_size,
                                     "modified": stat.st_mtime, "extension": path.suffix.lower()})

@@ -6,8 +6,11 @@ Protocol (one JSON object per line, one request per connection is fine):
     <- {"id": 1, "ok": false, "error": "...", "traceback": "..."}
 """
 import json
+import os
 import socket
 import traceback
+from contextlib import suppress
+from pathlib import Path
 
 from . import context
 from .commands import dispatch
@@ -27,7 +30,7 @@ def _handle(req):
         }
 
 
-def serve(host, port, workspace):
+def serve(host, port, workspace, ready_file=None):
     context.init(workspace)
     # Start from the same empty scene as new_scene: Blender's factory startup
     # cube/camera/light would otherwise end up inside the first built set.
@@ -37,7 +40,12 @@ def serve(host, port, workspace):
     srv.bind((host, port))
     srv.listen(8)
     srv.settimeout(0.5)
-    print(f"CHAR3D_READY {host}:{port} workspace={workspace}", flush=True)
+    context.LISTEN_PORT = srv.getsockname()[1]
+    if ready_file:
+        pending = Path(ready_file).with_suffix(".tmp")
+        pending.write_text(json.dumps(dispatch("ping", {})), encoding="utf-8")
+        os.replace(pending, ready_file)
+    print(f"CHAR3D_READY {host}:{context.LISTEN_PORT} workspace={workspace}", flush=True)
 
     running = True
     while running:
@@ -47,8 +55,7 @@ def serve(host, port, workspace):
             conn, _ = srv.accept()
         except socket.timeout:
             continue
-        with conn:
-            stream = conn.makefile("rwb")
+        with suppress(ConnectionError), conn, conn.makefile("rwb") as stream:
             for raw in stream:
                 if not raw.strip():
                     continue
